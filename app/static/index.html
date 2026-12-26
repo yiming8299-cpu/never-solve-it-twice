@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Never Solve It Twice — shared memory for support agents</title>
+<style>
+ body{font-family:system-ui,sans-serif;margin:0;background:#0f1420;color:#e8ecf4}
+ header{padding:20px 28px;background:#16203a;border-bottom:3px solid #f5a623}
+ h1{margin:0;font-size:26px} .sub{color:#aeb9d4;margin-top:4px}
+ main{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 28px}
+ .card{background:#182238;border:1px solid #2a3a5f;border-radius:10px;padding:14px 16px}
+ .card h2{margin:0 0 10px;font-size:16px;color:#f5a623}
+ button{background:#f5a623;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer}
+ button.ghost{background:#2a3a5f;color:#e8ecf4}
+ input,select{background:#0f1420;color:#e8ecf4;border:1px solid #2a3a5f;border-radius:6px;padding:7px}
+ .row{border-top:1px solid #2a3a5f;padding:8px 0;font-size:14px}
+ .tag{display:inline-block;padding:1px 7px;border-radius:9px;font-size:11px;background:#2a3a5f}
+ .active{background:#1d5c38}.contested{background:#8a6d1a}.superseded{background:#5a2a2a;color:#d8a7a7}
+ .agent-intake{color:#7fd4ff}.agent-resolver{color:#ffd37f}.agent-auditor{color:#9fe8a9}
+ .muted{color:#aeb9d4;font-size:12px} .stats{display:flex;gap:18px;font-size:14px}
+</style></head><body>
+<header><h1>Never Solve It Twice</h1>
+<div class="sub">Three support agents — Intake, Resolver, Auditor — sharing one governed memory.
+Context layer: <span id="meko">local store</span> (Meko adapter ready).</div></header>
+<main>
+ <section class="card"><h2>Ticket queue</h2>
+  <div id="next" class="row">Loading…</div>
+  <p><button onclick="runNext()">Run next ticket</button>
+     <button class="ghost" onclick="runAll()">Run all</button>
+     <button class="ghost" onclick="resetDemo()">Reset</button></p>
+  <div class="stats" id="stats"></div>
+  <h2 style="margin-top:16px">Decision trace</h2><div id="trace"></div>
+ </section>
+ <section class="card"><h2>Shared memory</h2><div id="records"></div>
+  <h2 style="margin-top:16px">Conflicts resolved</h2><div id="conflicts"></div>
+ </section>
+ <section class="card"><h2>Search shared memory</h2>
+  <input id="q" size="34" placeholder="e.g. vpn idle timeout" value="vpn idle timeout">
+  <button onclick="search()">Search</button><div id="results"></div>
+ </section>
+ <section class="card"><h2>Teach the team a memory</h2>
+  <p><input id="k" size="22" placeholder="key e.g. fix:printer-offline">
+     <input id="v" size="40" placeholder="what should every agent know?"></p>
+  <p><select id="src"><option>human_confirmed</option><option>runbook</option>
+     <option>verified_outcome</option><option>unverified_report</option></select>
+     <input id="conf" size="5" value="0.9"> confidence
+     <button onclick="teach()">Write memory</button></p>
+  <div id="teach-msg" class="muted"></div>
+ </section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,opts){const r=await fetch(path,opts);return r.json();}
+async function refresh(){
+ const s=await api('/api/state');
+ $('meko').textContent=s.meko_mirroring?'Meko (mirroring on)':'local store';
+ $('next').innerHTML=s.next_ticket?`Next: <b>${s.next_ticket.id}</b> — ${s.next_ticket.symptom}`
+   :'All tickets handled. Reset to replay.';
+ $('stats').innerHTML=Object.entries(s.stats).map(([k,v])=>`<span>${k}: <b>${v}</b></span>`).join('');
+ $('trace').innerHTML=s.trace.map(t=>`<div class="row"><span class="agent-${t.agent}"><b>${t.agent}</b></span>
+   <span class="tag">${t.action}</span> ${t.detail}</div>`).join('')||'<div class="muted">No tickets yet.</div>';
+ $('records').innerHTML=s.records.map(r=>`<div class="row"><span class="tag ${r.status}">${r.status}</span>
+   <b>${r.key}</b> v${r.version} · ${r.agent} · ${r.source} · conf ${r.confidence} · score ${r.score}<br>
+   ${r.value}<br><span class="muted">${r.evidence}</span></div>`).join('');
+ $('conflicts').innerHTML=s.conflicts.map(c=>`<div class="row"><b>${c.key}</b>
+   ${c.contested?'<span class="tag contested">contested</span>':''}<br>${c.rationale}</div>`).join('')
+   ||'<div class="muted">None yet.</div>';
+}
+async function runNext(){await api('/api/run-next',{method:'POST',body:'{}'});refresh();}
+async function runAll(){await api('/api/run-all',{method:'POST',body:'{}'});refresh();}
+async function resetDemo(){await api('/api/reset',{method:'POST',body:'{}'});refresh();}
+async function search(){const s=await api('/api/search?q='+encodeURIComponent($('q').value));
+ $('results').innerHTML=s.results.map(r=>`<div class="row"><b>${r.key}</b> v${r.version}
+  relevance ${r.relevance} · by ${r.agent}<br>${r.value}</div>`).join('')||'<div class="row">No matches.</div>';}
+async function teach(){const r=await api('/api/memory',{method:'POST',body:JSON.stringify(
+ {key:$('k').value,value:$('v').value,source:$('src').value,confidence:$('conf').value})});
+ $('teach-msg').textContent=r.error?('Error: '+r.error):`Stored ${r.key} v${r.version} (${r.status}).`;
+ refresh();}
+refresh();
+</script></body></html>
